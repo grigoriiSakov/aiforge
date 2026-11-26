@@ -121,7 +121,6 @@ tasks:
     desc: Canonical review task
     cmds:
       - node .ai/runtime/task-state.mjs pre {{ task_review_name }}
-      - node .ai/runtime/review-state.mjs start
 {% for command in commands.review %}
 {% if '\n' in command %}
       - |
@@ -130,6 +129,7 @@ tasks:
       - {{ command }}
 {% endif %}
 {% endfor %}
+      - node .ai/runtime/review-state.mjs start
       - node .ai/runtime/task-state.mjs post {{ task_review_name }}
 {% for task_name, task_commands in (commands.custom or {}).items() %}
 

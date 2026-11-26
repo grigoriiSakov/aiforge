@@ -2,6 +2,7 @@ import {
   cleanupTemporaryAnswersFile,
   ensureCopierInstalled,
   runCopierCopy,
+  unmanagedCopierPaths,
   writeTemporaryAnswersFile
 } from "../core/copier.js";
 import { applyProfileToConfig, buildCopierAnswers, loadConfig, saveConfig, writeMachineManifest } from "../core/config.js";
@@ -19,6 +20,7 @@ export async function runUpdateCommand(
   ensureCopierInstalled();
   const loadedConfig = loadConfig(repoRoot);
   const sharedConfig = profileId ? applyProfileToConfig(loadedConfig, profileId) : loadedConfig;
+  const excludedPaths = unmanagedCopierPaths(sharedConfig);
   const config = applyLocalConfig(sharedConfig, loadLocalConfig(repoRoot));
   // Never render machine/user overrides into shared, versioned surfaces.
   const answersFilePath = writeTemporaryAnswersFile(buildCopierAnswers(sharedConfig));
@@ -29,6 +31,7 @@ export async function runUpdateCommand(
         templatePath: resolveTemplatePath(),
         destinationPath: repoRoot,
         dataFilePath: answersFilePath,
+        excludedPaths,
         dryRun: true,
         force: false,
         trust: true
@@ -58,6 +61,7 @@ export async function runUpdateCommand(
       templatePath,
       destinationPath: repoRoot,
       dataFilePath: answersFilePath,
+      excludedPaths,
       dryRun: false,
       force: false,
       trust: true

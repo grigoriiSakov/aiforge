@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import YAML from "yaml";
 
 import { writeTextFile } from "./filesystem.js";
-import type { CopierRunOptions } from "./types.js";
+import type { CopierRunOptions, ProjectConfig } from "./types.js";
 
 const COPIER_ANSWERS_FILE = ".copier-answers.yml";
 
@@ -15,6 +15,23 @@ type CopierCommand = {
   prefixArgs: string[];
   label: string;
 };
+
+export function unmanagedCopierPaths(config: ProjectConfig): string[] {
+  return config.managedSurfaces
+    .filter((surface) => surface.policy === "unmanaged")
+    .map((surface) => {
+      const relativePath = surface.path;
+      if (
+        typeof relativePath !== "string" ||
+        relativePath.trim() !== relativePath ||
+        /[\\:*?\[\]\x00-\x1f]/.test(relativePath) ||
+        relativePath.split("/").some((part) => !part || part === "." || part === "..")
+      ) {
+        throw new Error(`Unmanaged Copier surfaces require a literal repository-relative path: ${relativePath}`);
+      }
+      return relativePath;
+    });
+}
 
 export function runCopierCopy(options: CopierRunOptions): void {
   const command = resolveCopierCommand();
@@ -36,6 +53,10 @@ export function runCopierCopy(options: CopierRunOptions): void {
 
   if (options.trust) {
     args.push("--trust");
+  }
+
+  for (const relativePath of options.excludedPaths ?? []) {
+    args.push("--exclude", `/${relativePath}`);
   }
 
   args.push(options.templatePath, options.destinationPath);

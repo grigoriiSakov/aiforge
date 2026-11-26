@@ -270,6 +270,8 @@ For normal feature work, use OpenSpec for durable intent and aiforge skills for 
 - `sync` reconciles the current installed template against the current config.
 - `update` runs the Copier update flow for template/runtime evolution.
 - repo-local fields such as `manifesto.markdown`, `projectRules`, `agents.markdown`, `agents.modelTiers`, `agents.runtimeModels`, and custom commands are preserved for the same profile.
+- `managedSurfaces` entries with `policy: unmanaged` exclude literal repository-relative paths from Copier during `sync` and `update`, including previews. The project supplies those files. Dedicated post-copy generators still manage their own outputs.
+- The generated review task runs the configured `commands.review` before recording review start, so repositories can prepare the evidence that their review runtime requires.
 - OpenSpec workflow skills are refreshed and aiforge-managed context/rules in `openspec/config.yaml` are reconciled without removing project-specific context or rules.
 
 When changing stack profiles intentionally:

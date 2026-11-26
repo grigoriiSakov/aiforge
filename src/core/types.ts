@@ -242,6 +242,7 @@ export interface CopierRunOptions {
   templatePath: string;
   destinationPath: string;
   dataFilePath: string;
+  excludedPaths?: string[];
   dryRun?: boolean;
   force?: boolean;
   trust?: boolean;

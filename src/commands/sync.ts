@@ -4,6 +4,7 @@ import {
   cleanupTemporaryAnswersFile,
   ensureCopierInstalled,
   runCopierCopy,
+  unmanagedCopierPaths,
   writeTemporaryAnswersFile
 } from "../core/copier.js";
 import { finalizeAfterCopierCopy, previewRetiredGeneratedSurfaces } from "../core/setup.js";
@@ -20,6 +21,7 @@ export async function runSyncCommand(
 
   const loadedConfig = loadConfig(repoRoot);
   const sharedConfig = profileId ? applyProfileToConfig(loadedConfig, profileId) : loadedConfig;
+  const excludedPaths = unmanagedCopierPaths(sharedConfig);
   const config = applyLocalConfig(sharedConfig, loadLocalConfig(repoRoot));
   // Tracked Copier surfaces must be identical for every developer. Local
   // overlays are written to ignored machine manifests and consumed at runtime.
@@ -31,6 +33,7 @@ export async function runSyncCommand(
         templatePath: resolveTemplatePath(),
         destinationPath: repoRoot,
         dataFilePath: answersFilePath,
+        excludedPaths,
         dryRun: true,
         force: false,
         trust: true
@@ -61,6 +64,7 @@ export async function runSyncCommand(
       templatePath,
       destinationPath: repoRoot,
       dataFilePath: answersFilePath,
+      excludedPaths,
       dryRun: false,
       force: false,
       trust: true

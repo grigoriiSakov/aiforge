@@ -10,6 +10,14 @@ describe("generic reusable surfaces", () => {
     expect(fs.existsSync(resolveTemplatePath())).toBe(true);
   });
 
+  test("configured review commands complete before the review runtime starts", () => {
+    const template = fs.readFileSync(path.join(resolveTemplatePath(), "Taskfile.yml.jinja"), "utf8");
+    const reviewTask = template.slice(template.indexOf("desc: Canonical review task"));
+    expect(reviewTask).toMatch(
+      /{% for command in commands\.review %}[\s\S]*?{% endfor %}\s+- node \.ai\/runtime\/review-state\.mjs start/
+    );
+  });
+
   test("template path override accepts the aiforge repository root", () => {
     const previousOverride = process.env.AI_SIMPLE_TEMPLATE_PATH;
     process.env.AI_SIMPLE_TEMPLATE_PATH = process.cwd();

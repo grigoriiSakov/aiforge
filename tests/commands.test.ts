@@ -572,6 +572,39 @@ process.exit(0);
     expect(runDoctorCommand(repoRoot).ok).toBe(true);
   });
 
+  test("sync and update pass only explicitly unmanaged paths to Copier", async () => {
+    const repoRoot = copyFixture("python-fastapi-docker");
+    await runAdoptCommand({ repoRoot, dryRun: false });
+    const config = loadConfig(repoRoot);
+    const ownedPath = ".ai/runtime/review-state.mjs";
+    config.managedSurfaces.push({ path: ownedPath, policy: "unmanaged" });
+    saveConfig(repoRoot, config);
+
+    const recorder = makeTempRepo("aiforge-copier-arguments-");
+    const argsPath = path.join(recorder, "args.json");
+    process.env.AI_SIMPLE_COPIER_BIN = createFakeExecutable(recorder, "copier", `#!/usr/bin/env node
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+if (args[0] === "copy") fs.writeFileSync(${JSON.stringify(argsPath)}, JSON.stringify(args));
+`);
+
+    for (const run of [runSyncCommand, runUpdateCommand]) {
+      for (const dryRun of [true, false]) {
+        expect((await run(repoRoot, dryRun)).ok).toBe(true);
+        const args: string[] = JSON.parse(fs.readFileSync(argsPath, "utf8"));
+        const patterns = args.flatMap((arg, index) => arg === "--exclude" ? [args[index + 1]] : []);
+        expect(patterns).toEqual([`/${ownedPath}`]);
+        expect(args.includes("--pretend")).toBe(dryRun);
+      }
+    }
+
+    config.managedSurfaces.push({ path: "../outside", policy: "unmanaged" });
+    saveConfig(repoRoot, config);
+    fs.rmSync(argsPath);
+    await expect(runSyncCommand(repoRoot, false)).rejects.toThrow(/literal repository-relative path/);
+    expect(fs.existsSync(argsPath)).toBe(false);
+  });
+
   test("sync backfills machine manifest for older projects without rewriting ai.config.yaml", async () => {
     const repoRoot = makeTempRepo("ai-simple-config-backfill-");
     await runInitCommand({
