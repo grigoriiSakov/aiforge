@@ -26,7 +26,7 @@ import {
   installCodexHookTemplates,
   installCursorHookTemplates,
   installReviewRuntime,
-  installStopGuard,
+  installClaudeHookTemplates,
   installWorkspaceFingerprintTemplate,
   makeTempRepo,
   runNodeScript,
@@ -1317,35 +1317,13 @@ fs.writeFileSync(path.join(destinationPath, ".copier-answers.yml"), "project_slu
     expect(settingsContent).toContain("\"enabled\": true");
   });
 
-  test("review runtime blocks stop until clean verdict is recorded", async () => {
+  test("review evidence tracks the reviewed content independently of Stop", () => {
     const repoRoot = makeTempRepo("ai-simple-review-runtime-");
-    await runInitCommand({
-      repoRoot,
-      projectName: "Review Demo",
-      profileId: "python-fastapi-docker",
-      dryRun: false
-    });
-
     installReviewRuntime(repoRoot);
-    const stopGuardPath = installStopGuard(repoRoot);
-
-    fs.writeFileSync(
-      path.join(repoRoot, ".ai", "project.manifest.json"),
-      JSON.stringify(
-        {
-          task: {
-            command: "task",
-            tasks: {
-              verify: "verify",
-              review: "review"
-            }
-          }
-        },
-        null,
-        2
-      ) + "\n"
-    );
-
+    const review = path.join(repoRoot, ".ai", "runtime", "review-state.mjs");
+    const show = () => JSON.parse(runNodeScript(review, ["show"], repoRoot));
+    fs.writeFileSync(path.join(repoRoot, "MANIFESTO.md"), "baseline");
+    fs.writeFileSync(path.join(repoRoot, ".gitignore"), ".ai/runtime/*.json\n");
     for (const args of [
       ["init"],
       ["config", "user.email", "tests@example.com"],
@@ -1357,51 +1335,54 @@ fs.writeFileSync(path.join(destinationPath, ".copier-answers.yml"), "project_slu
       expect(result.status, result.stderr || result.stdout).toBe(0);
     }
 
-    runNodeScript(path.join(repoRoot, ".ai", "runtime", "task-state.mjs"), ["post", "verify"], repoRoot);
-
-    const initialGuard = JSON.parse(runNodeScript(stopGuardPath, [], repoRoot));
-    expect(initialGuard.stopReason).toBe("review_missing");
-
-    runNodeScript(path.join(repoRoot, ".ai", "runtime", "review-state.mjs"), ["start"], repoRoot);
-    const pendingGuard = JSON.parse(runNodeScript(stopGuardPath, [], repoRoot));
-    expect(pendingGuard.stopReason).toBe("review_pending");
-
-    runNodeScript(
-      path.join(repoRoot, ".ai", "runtime", "review-state.mjs"),
-      ["verdict", "clean", "review passed"],
-      repoRoot
-    );
-    expect(JSON.parse(runNodeScript(stopGuardPath, [], repoRoot)).stopReason).toBe(
-      "verify_before_review"
-    );
-    runNodeScript(path.join(repoRoot, ".ai", "runtime", "task-state.mjs"), ["post", "verify"], repoRoot);
-    const cleanGuard = JSON.parse(runNodeScript(stopGuardPath, [], repoRoot));
-    expect(cleanGuard.continue).toBe(true);
-
-    fs.writeFileSync(path.join(repoRoot, "changed-after-review.txt"), "changed\n");
-    const staleVerifyGuard = JSON.parse(runNodeScript(stopGuardPath, [], repoRoot));
-    expect(staleVerifyGuard.stopReason).toBe("verify_stale");
-
-    runNodeScript(path.join(repoRoot, ".ai", "runtime", "task-state.mjs"), ["post", "verify"], repoRoot);
-    const staleReviewGuard = JSON.parse(runNodeScript(stopGuardPath, [], repoRoot));
-    expect(staleReviewGuard.stopReason).toBe("review_stale");
-
+    expect(show().status).toBe("missing");
+    runNodeScript(review, ["start"], repoRoot);
+    expect(show().status).toBe("pending");
     fs.rmSync(path.join(repoRoot, "MANIFESTO.md"));
-    runNodeScript(path.join(repoRoot, ".ai", "runtime", "review-state.mjs"), ["start"], repoRoot);
-    runNodeScript(
-      path.join(repoRoot, ".ai", "runtime", "review-state.mjs"),
-      ["verdict", "clean", "fresh review passed"],
-      repoRoot
-    );
-    runNodeScript(path.join(repoRoot, ".ai", "runtime", "task-state.mjs"), ["post", "verify"], repoRoot);
-    expect(JSON.parse(runNodeScript(stopGuardPath, [], repoRoot)).continue).toBe(true);
-
+    expect(() => runNodeScript(review, ["verdict", "clean"], repoRoot)).toThrow(/Workspace changed/);
+    runNodeScript(review, ["start"], repoRoot);
+    runNodeScript(review, ["verdict", "clean", "fresh review passed"], repoRoot);
+    const verdict = show();
+    expect(verdict.status).toBe("clean");
     for (const args of [["add", "."], ["commit", "-m", "test: preserve reviewed content"]]) {
       const result = spawnSync("git", args, { cwd: repoRoot, encoding: "utf8" });
       expect(result.status, result.stderr || result.stdout).toBe(0);
     }
-    const postCommitGuard = JSON.parse(runNodeScript(stopGuardPath, [], repoRoot));
-    expect(postCommitGuard.continue, JSON.stringify(postCommitGuard)).toBe(true);
+    runNodeScript(review, ["start"], repoRoot);
+    expect(show().fingerprint).toBe(verdict.fingerprint);
+  });
+
+  test.each([".codex", ".claude"])("%s Stop only guards a local active orchestrator run", (host) => {
+    const root = makeTempRepo("aiforge-stop-");
+    installReviewRuntime(root);
+    installCodexHookTemplates(root);
+    installClaudeHookTemplates(root);
+    const stop = () => JSON.parse(runNodeScript(path.join(root, host, "hooks/stop-delivery-guard.mjs"), [], root));
+    const runtime = path.join(root, ".ai/runtime");
+    fs.writeFileSync(path.join(root, ".ai/project.manifest.json"),
+      JSON.stringify({ task: { command: "task", tasks: { verify: "verify", review: "review" } } }));
+    expect(stop()).toEqual({ continue: true });
+    fs.writeFileSync(path.join(runtime, "task-state.json"),
+      JSON.stringify({ history: [{ stage: "post", taskName: "verify", fingerprint: "old" }] }));
+    fs.writeFileSync(path.join(runtime, "review-verdict.json"), JSON.stringify({ status: "pending" }));
+    expect(stop()).toEqual({ continue: true });
+
+    const dir = path.join(runtime, "orchestrator");
+    fs.mkdirSync(path.join(dir, "runs"), { recursive: true });
+    // Stop must not parse shared task history, even while a task is writing it.
+    fs.writeFileSync(path.join(runtime, "task-state.json"), "{");
+    for (const status of ["reviewing", "pre-finalize", "awaiting-human-approval", "done"]) {
+      const run = { issueId: "APP-1", status, worktreePath: root };
+      fs.writeFileSync(path.join(dir, "registry.json"), JSON.stringify({ runs: { "APP-1": run } }));
+      fs.writeFileSync(path.join(dir, "runs/APP-1.json"), JSON.stringify(run));
+      const result = stop();
+      if (status === "reviewing" || status === "pre-finalize") {
+        expect(result).toMatchObject({ continue: false, stopReason: "orchestrator_incomplete" });
+        expect(result.systemMessage).toContain(status === "reviewing" ? "run_review" : "run_full_verify");
+      } else {
+        expect(result).toEqual({ continue: true });
+      }
+    }
   });
 
   test("codex hooks derive workflow commands from manifest task runner", async () => {
@@ -1436,19 +1417,7 @@ fs.writeFileSync(path.join(destinationPath, ".copier-answers.yml"), "project_slu
       ) + "\n"
     );
 
-    runNodeScript(path.join(repoRoot, ".ai", "runtime", "task-state.mjs"), ["post", "verify"], repoRoot);
-
-    const stopGuardPath = path.join(repoRoot, ".codex", "hooks", "stop-delivery-guard.mjs");
     const postToolUseGuardPath = path.join(repoRoot, ".codex", "hooks", "post-tool-use-guard.mjs");
-
-    const missingReviewGuard = JSON.parse(runNodeScript(stopGuardPath, [], repoRoot));
-    expect(missingReviewGuard.stopReason).toBe("review_missing");
-    expect(missingReviewGuard.systemMessage).toContain("Run just review");
-
-    runNodeScript(path.join(repoRoot, ".ai", "runtime", "review-state.mjs"), ["start"], repoRoot);
-    const pendingReviewGuard = JSON.parse(runNodeScript(stopGuardPath, [], repoRoot));
-    expect(pendingReviewGuard.stopReason).toBe("review_pending");
-    expect(pendingReviewGuard.systemMessage).toContain("just review");
 
     const matchedReviewCommand = JSON.parse(
       runNodeScriptWithInput(

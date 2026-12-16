@@ -313,18 +313,16 @@ node .ai/runtime/orchestrator-state.mjs model-hint --role review
 
 ## Review and Orchestration
 
-The generated workflow follows:
+The orchestrator requires scoped tests and lint before review. Its
+`orchestrator.fullVerifyPolicy` controls full verification at finalization.
+With `on-request`, only an explicit request triggers full verification.
 
-```text
-issue -> plan -> implement -> review -> scoped test + lint -> full verify
-```
+The Codex and Claude Stop hooks check for an unfinished orchestrator run
+in the current checkout. Ordinary conversations can end without running
+tests or recording a review verdict, regardless of earlier task history.
 
-The orchestrator keeps review cost under control:
-
-- review runs immediately after implementation; no pre-review gate is run
-- scoped tests and lint are required after review
-- full verification is reserved for the final gate
-- medium/high/critical findings trigger a bounded fix loop; repeat review only when the fix is non-trivial or explicitly required
+Medium, high and critical findings trigger a bounded fix loop. Repeat review
+only when the fix is non-trivial or explicitly required.
 
 ## MCP
 

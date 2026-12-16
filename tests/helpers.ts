@@ -171,11 +171,6 @@ export function installReviewRuntime(repoRoot: string): void {
   );
 }
 
-export function installStopGuard(repoRoot: string): string {
-  installCodexHookTemplates(repoRoot);
-  return path.join(repoRoot, ".codex", "hooks", "stop-delivery-guard.mjs");
-}
-
 export function runNodeScript(scriptPath: string, args: string[], cwd: string): string {
   const result = spawnSync("node", [scriptPath, ...args], {
     cwd,
